@@ -47,6 +47,9 @@ There is a minimalistic GUI with all parameters and diagnostic stats:
 - `Retroactive VAD Grace Period (ms)` - similar to `VAD Grace Period (ms)` but for starts of words/sentences. :warning: This adds latency equal to the retroactive grace (see [Latency](#latency)).
 - `Mix` - dry/wet blend for VST/VST3/LV2/AU/AUv3. `0` is dry input only, `1` is fully processed output.
 - `Dry Mix` - LADSPA-only, how much of dry input is mixed in. To keep backwards config compatibility - `0` is wet, `1` is dry.
+- `Mono sum` - VST/VST3/LV2/AU/AUv3 with two or more channels. Denoises the average of all input channels once and writes it to every output channel.
+  Most microphones are mono even when the system presents them as stereo, so this halves CPU usage without changing the voice.
+  Do not enable it for a real stereo source. Toggling it while audio runs gives about 20-30 ms of silence.
 
 ### Latency
 
@@ -70,6 +73,9 @@ Download Equalizer APO from [equalizerapo.com](https://equalizerapo.com/) or the
 Install Equalizer APO and configure it for the microphone device you want to process. During setup, select the target microphone in the Equalizer APO Configurator and reboot if the installer asks for it. You can check or change microphone settings in Windows through "Recording devices" -> "Recording" -> "Properties" of the target mic -> "Advanced".
 
 After reboot, open Equalizer APO Configuration Editor. To enable the plugin select "Plugins" -> "VST Plugin", choose the RNNoise VST DLL, and adjust VAD threshold, grace periods, and mix in the plugin GUI.
+
+- Windows usually presents a microphone as a stereo device. Use `rnnoise_stereo.dll` and enable `Mono sum` in the plugin GUI: one RNNoise instance then processes both channels, at half the CPU cost.
+- Set the parameters in the plugin GUI. Equalizer APO saves them as `ChunkData` in `config.txt`. Named parameters written by hand, such as `"VAD Threshold" 0.9`, are ignored for this plugin, because it stores its state as a chunk.
 
 See [detailed guide](https://medium.com/@bssankaran/free-and-open-source-software-noise-cancelling-for-working-from-home-edb1b4e9764e) provided by [@bssankaran](https://github.com/bssankaran).
 
