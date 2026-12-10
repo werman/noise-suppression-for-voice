@@ -20,6 +20,7 @@ public:
 
 private:
     typedef juce::AudioProcessorValueTreeState::SliderAttachment SliderAttachment;
+    typedef juce::AudioProcessorValueTreeState::ButtonAttachment ButtonAttachment;
 
     juce::AudioProcessorValueTreeState &m_valueTreeState;
 
@@ -40,6 +41,9 @@ private:
     juce::Label m_mixLabel;
     juce::Slider m_mixSlider;
     std::unique_ptr<SliderAttachment> m_mixAttachment;
+
+    juce::ToggleButton m_monoSumButton;
+    std::unique_ptr<ButtonAttachment> m_monoSumAttachment;
 
     juce::Label m_statsHeaderLabel;
     juce::Label m_statsVadGraceBlocksLabel;

@@ -49,6 +49,13 @@ RnNoiseAudioProcessorEditor::RnNoiseAudioProcessorEditor(RnNoiseAudioProcessor &
                                                          mixParam->getParameterID(),
                                                          m_mixSlider);
 
+    auto monoSumParam = m_processorRef.m_parameters.getParameter("mono_sum");
+    m_monoSumButton.setButtonText(monoSumParam->getName(99) + " (denoise the channel average once)");
+    addAndMakeVisible(m_monoSumButton);
+    m_monoSumAttachment = std::make_unique<ButtonAttachment>(m_valueTreeState,
+                                                             monoSumParam->getParameterID(),
+                                                             m_monoSumButton);
+
     addAndMakeVisible(m_statsHeaderLabel);
     m_statsHeaderLabel.setText("Debug Statistics (updated once per second)", juce::dontSendNotification);
     m_statsHeaderLabel.setFont(juce::Font(20.0f, juce::Font::bold));
@@ -58,7 +65,7 @@ RnNoiseAudioProcessorEditor::RnNoiseAudioProcessorEditor(RnNoiseAudioProcessor &
     addAndMakeVisible(m_statsRetroactiveVadGraceBlocksLabel);
     addAndMakeVisible(m_statsLatencyLabel);
 
-    setSize(400, 420);
+    setSize(400, 450);
 }
 
 void RnNoiseAudioProcessorEditor::paint(juce::Graphics &g) {
@@ -86,6 +93,7 @@ void RnNoiseAudioProcessorEditor::resized() {
             juce::FlexItem(m_vadRetroactiveGracePeriodSlider).withWidth(width).withFlex(1.0));
     flexBox.items.add(juce::FlexItem(m_mixLabel).withWidth(width).withFlex(1.0));
     flexBox.items.add(juce::FlexItem(m_mixSlider).withWidth(width).withFlex(1.0));
+    flexBox.items.add(juce::FlexItem(m_monoSumButton).withWidth(width).withFlex(1.0));
 
     flexBox.items.add(
             juce::FlexItem(m_statsHeaderLabel).withWidth(width).withFlex(1.0));
@@ -109,7 +117,7 @@ void RnNoiseAudioProcessorEditor::visibilityChanged() {
 }
 
 void RnNoiseAudioProcessorEditor::timerCallback() {
-    auto plugin = m_processorRef.m_rnNoisePlugin;
+    auto plugin = m_processorRef.getActivePlugin();
 
     if (!plugin)
         return;
