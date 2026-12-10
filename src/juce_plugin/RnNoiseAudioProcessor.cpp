@@ -36,13 +36,20 @@ RnNoiseAudioProcessor::RnNoiseAudioProcessor()
                                                                     "Mix",
                                                                     0.0f,
                                                                     1.0f,
-                                                                    1.0f)
+                                                                    1.0f),
+                        /* Most microphones are mono, even when Windows or the host present them
+                         * as stereo. Denoising the channel average once halves the CPU cost.
+                         */
+                        std::make_unique<juce::AudioParameterBool>("mono_sum",
+                                                                   "Mono sum",
+                                                                   false)
                 }) {
     m_vadThresholdParam = (juce::AudioParameterFloat *) m_parameters.getParameter("vad_threshold");
     m_vadGracePeriodParam = (juce::AudioParameterInt *) m_parameters.getParameter("vad_grace_period");
     m_vadRetroactiveGracePeriodParam = (juce::AudioParameterInt *) m_parameters.getParameter(
             "vad_retroactive_grace_period");
     m_mixParam = (juce::AudioParameterFloat *) m_parameters.getParameter("mix");
+    m_monoSumParam = (juce::AudioParameterBool *) m_parameters.getParameter("mono_sum");
 
     m_parameters.addParameterListener("vad_retroactive_grace_period", this);
     updateLatency();
@@ -117,19 +124,39 @@ void RnNoiseAudioProcessor::changeProgramName(int index, const juce::String &new
 void RnNoiseAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     juce::ignoreUnused(sampleRate, samplesPerBlock);
 
-    m_rnNoisePlugin = std::make_shared<RnNoiseCommonPlugin>(static_cast<uint32_t>(getTotalNumInputChannels()));
+    const auto numChannels = getTotalNumInputChannels();
+    m_rnNoisePlugin = std::make_shared<RnNoiseCommonPlugin>(static_cast<uint32_t>(numChannels));
     m_rnNoisePlugin->init();
+
+    if (numChannels >= 2) {
+        /* Hosts may send larger blocks than announced, so processAudio() works in slices. */
+        m_monoBuffer.assign(static_cast<size_t>(std::max(samplesPerBlock, 512)), 0.0f);
+        m_rnNoiseMonoPlugin = std::make_shared<RnNoiseCommonPlugin>(1u);
+        m_rnNoiseMonoPlugin->init();
+    } else {
+        m_monoBuffer.clear();
+        m_rnNoiseMonoPlugin.reset();
+    }
+    m_monoSumActive = false;
     updateLatency();
 }
 
 void RnNoiseAudioProcessor::releaseResources() {
     m_rnNoisePlugin.reset();
+    m_rnNoiseMonoPlugin.reset();
 }
 
 void RnNoiseAudioProcessor::reset() {
     if (m_rnNoisePlugin) {
         m_rnNoisePlugin->reset();
     }
+    if (m_rnNoiseMonoPlugin) {
+        m_rnNoiseMonoPlugin->reset();
+    }
+}
+
+std::shared_ptr<RnNoiseCommonPlugin> RnNoiseAudioProcessor::getActivePlugin() const {
+    return m_monoSumActive ? m_rnNoiseMonoPlugin : m_rnNoisePlugin;
 }
 
 bool RnNoiseAudioProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const {
@@ -189,10 +216,42 @@ void RnNoiseAudioProcessor::processAudio(juce::AudioBuffer<float> &buffer, bool 
 
     const float dryMix = bypassed ? 1.0f : 1.0f - m_mixParam->get();
     const float vadThreshold = std::min(m_vadThresholdParam->get(), k_maxVadThreshold);
+    const auto vadGrace = static_cast<uint32_t>(m_vadGracePeriodParam->get());
+    const auto retroGrace = static_cast<uint32_t>(m_vadRetroactiveGracePeriodParam->get());
+
+    const bool monoSum = m_rnNoiseMonoPlugin && !m_monoBuffer.empty()
+                         && totalNumInputChannels >= 2 && m_monoSumParam->get();
+    if (monoSum != m_monoSumActive) {
+        /* The instance that takes over may hold audio from its last use. Start it clean.
+         * Both modes have the same latency, so the switch only drops the queued audio.
+         */
+        (monoSum ? m_rnNoiseMonoPlugin : m_rnNoisePlugin)->reset();
+        m_monoSumActive = monoSum;
+    }
+
+    if (monoSum) {
+        const size_t total = static_cast<size_t>(numSamples);
+        const size_t slice = m_monoBuffer.size();
+        for (size_t pos = 0; pos < total; pos += slice) {
+            const size_t n = std::min(slice, total - pos);
+            /* in[c] and out[c] share memory. Read this slice before out[0] is written. */
+            for (size_t i = 0; i < n; ++i) {
+                float sum = 0.0f;
+                for (int channel = 0; channel < totalNumInputChannels; ++channel)
+                    sum += in[channel][pos + i];
+                m_monoBuffer[i] = sum / static_cast<float>(totalNumInputChannels);
+            }
+            const float *monoIn[1] = {m_monoBuffer.data()};
+            float *monoOut[1] = {out[0] + pos};
+            m_rnNoiseMonoPlugin->process(monoIn, monoOut, n, vadThreshold, vadGrace, retroGrace, dryMix);
+            for (int channel = 1; channel < totalNumInputChannels; ++channel)
+                std::copy(out[0] + pos, out[0] + pos + n, out[channel] + pos);
+        }
+        return;
+    }
+
     m_rnNoisePlugin->process(in, out, static_cast<size_t>(numSamples), vadThreshold,
-                             static_cast<uint32_t>(m_vadGracePeriodParam->get()),
-                             static_cast<uint32_t>(m_vadRetroactiveGracePeriodParam->get()),
-                             dryMix);
+                             vadGrace, retroGrace, dryMix);
 }
 
 //==============================================================================

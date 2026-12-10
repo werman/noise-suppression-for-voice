@@ -2,6 +2,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
+#include <memory>
+#include <vector>
+
 class RnNoiseCommonPlugin;
 
 class RnNoiseAudioProcessor : public juce::AudioProcessor,
@@ -69,8 +73,21 @@ public:
     juce::AudioParameterInt* m_vadGracePeriodParam;
     juce::AudioParameterInt* m_vadRetroactiveGracePeriodParam;
     juce::AudioParameterFloat* m_mixParam;
+    juce::AudioParameterBool* m_monoSumParam;
 
     std::shared_ptr<RnNoiseCommonPlugin> m_rnNoisePlugin;
+    /* One RNNoise state for the average of all input channels, used while "Mono sum" is on. */
+    std::shared_ptr<RnNoiseCommonPlugin> m_rnNoiseMonoPlugin;
+
+    /* The RNNoise instance that processes audio now. The editor reads its statistics. */
+    std::shared_ptr<RnNoiseCommonPlugin> getActivePlugin() const;
+
+private:
+    /* Channel average of the current slice. Allocated in prepareToPlay(), not on the audio thread. */
+    std::vector<float> m_monoBuffer;
+    std::atomic<bool> m_monoSumActive{false};
+
+public:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RnNoiseAudioProcessor)
 };
