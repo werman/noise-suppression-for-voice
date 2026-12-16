@@ -104,12 +104,14 @@ For older PipeWire version you'd have to copy `/usr/share/pipewire/pipewire.conf
 
 For PipeWire >= `0.3.45` you should:
 
-- Create config directory: `~/.config/pipewire/pipewire.conf.d/`
-- Create config for plugin: `~/.config/pipewire/pipewire.conf.d/99-input-denoising.conf`
+- Enable the PipeWire's filter chain service: `systemctl --user enable --now filter-chain.service`
+- Create config directory: `~/.config/pipewire/filter-chain.conf.d/`
+- Create config for plugin: `~/.config/pipewire/filter-chain.conf.d/99-input-denoising.conf`
 - Paste configuration:
 ```
 context.modules = [
 {   name = libpipewire-module-filter-chain
+    flags = [ nofail ]
     args = {
         node.description =  "Noise Canceling source"
         media.name =  "Noise Canceling source"
@@ -135,6 +137,10 @@ context.modules = [
             audio.rate = 48000
             audio.channels = 1
             audio.position = [ MONO ]
+            #filter.smart = true
+            #filter.smart.target = {
+            #    node.name = "alsa_input.DEVICE_NAME"
+            #}
         }
         playback.props = {
             node.name =  "rnnoise_source"
@@ -153,10 +159,11 @@ context.modules = [
 - If you are **absolutely** sure that you need stereo output - change `noise_suppressor_mono` -> `noise_suppressor_stereo`. Then set `audio.channels = 2` and `audio.position = [ FL FR ]` in `capture.props` and `playback.props`. Even if your mic says that it is stereo - you probably don't need stereo output. It also would consume 2x resources.
 - Do not remove `audio.position = [ MONO ]`. Without it, a stereo microphone is 6 dB quieter.
 - Configure plugin parameters: `VAD Threshold (%)`, `VAD Grace Period (ms)`, `Retroactive VAD Grace (ms)`, and optionally `Dry Mix`.
-- Restart PipeWire: `systemctl restart --user pipewire.service`
-- Now you should be able to select `Noise Canceling source` as input device
+- Restart filter-chain client: `systemctl restart --user filter-chain.service`
+- Now you should be able to select `Noise Canceling source` as input device.
+- Alternatively, uncommenting `filter.smart` will automatically apply this plugin effect to every audio stream from the default input device to any applications. Optionally, set `filter.smart.target` to your input device of choice to only apply effect to that specific device audio stream. To get device name, run: `wpctl list audio sources` and replace `DEVICE_NAME` with your selected device.
 
-For more information consult PipeWire documentation on [Filter-Chains](https://docs.pipewire.org/page_module_filter_chain.html)
+For more information consult PipeWire documentation on [Filter-Chains](https://docs.pipewire.org/page_module_filter_chain.html) and WirePlumber's [Smart Filters](https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html).
 
 Troubleshooting:
 - TODO, how to change sample rate for mic.
